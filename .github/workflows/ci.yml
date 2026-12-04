@@ -25,3 +25,13 @@ jobs:
           dash bin/forge --help >/dev/null
           dash bin/forge --version
           dash bin/forge request view --help >/dev/null
+      - name: Inline comments refuse unverifiable diffs
+        run: |
+          head=1111111111111111111111111111111111111111
+          base=2222222222222222222222222222222222222222
+          for host in github.com gitlab.com; do
+            status=0
+            dash bin/forge -R "$host/example/repo" request comment inline 1 file 1 \
+              --body test --head-sha "$head" --merge-base-sha "$base" || status=$?
+            test "$status" -eq 3
+          done
