@@ -1241,10 +1241,13 @@ NAME
 
 USAGE
   forge request comment inline <id> <path> <line> (--body <text> | --body-file <path|->)
+                               [--head-sha <sha> --merge-base-sha <sha>]
 
 DESCRIPTION
   Starts a review thread on one line of the new version of a file, pinned to the request's
-  current head. The answer is checked: a comment the host did not anchor is an error.
+  current head by default. Pass both SHAs from the reviewed diff to require an exact binding.
+  If the host cannot guarantee that binding when publishing, the command exits 3 before
+  sending the comment. The current-diff mode checks the returned path.
 
 ARGUMENTS
   <id>                   Request number
@@ -1254,6 +1257,8 @@ ARGUMENTS
 FLAGS
   -b, --body <text>         Comment text (Markdown; may contain a suggestion fence)
   -F, --body-file <path|->  Comment text from a file, or - for stdin
+  --head-sha <sha>          Full commit SHA of the reviewed head; requires --merge-base-sha
+  --merge-base-sha <sha>    Full commit SHA of the reviewed merge base; requires --head-sha
 
 OUTPUT
   Text: the thread id.
@@ -1262,6 +1267,8 @@ OUTPUT
 PLATFORM NOTES
   <line> must be an added or changed line. GitLab also anchors unchanged context lines only
   with the old line number, which this command does not send: it fails there.
+  GitHub does not accept a merge-base SHA when posting inline. GitLab accepts one but
+  can remap the position to a newer diff during creation. Both refuse the two-SHA mode.
 
 EXAMPLES
   forge request comment inline 42 src/app.sh 17 --body "Quote this variable"
@@ -1270,11 +1277,26 @@ EOF
 }
 
 cmd_request_comment_inline() {
-    arg_id='' arg_path='' arg_line=''
+    arg_id='' arg_path='' arg_line='' opt_head_sha='' opt_merge_base_sha=''
     while [ $# -gt 0 ]; do
         case $1 in
             -b | --body) forge_arg "$@"; FORGE_BODY=$2; FORGE_BODY_SET=1; shift 2 ;;
             -F | --body-file) forge_arg "$@"; forge_read_body_file "$2"; shift 2 ;;
+            --head-sha | --merge-base-sha)
+                forge_arg "$@"
+                case $2 in
+                    *[!0123456789abcdefABCDEF]*) forge_usage_die "$1 must be a full commit SHA" ;;
+                esac
+                case ${#2} in
+                    40 | 64) ;;
+                    *) forge_usage_die "$1 must be a full commit SHA" ;;
+                esac
+                case $1 in
+                    --head-sha) opt_head_sha=$2 ;;
+                    --merge-base-sha) opt_merge_base_sha=$2 ;;
+                esac
+                shift 2
+                ;;
             -*) forge_unknown_flag "$1" ;;
             *)
                 if [ -z "$arg_id" ]; then arg_id=$1
@@ -1290,6 +1312,12 @@ cmd_request_comment_inline() {
     forge_require_int "<id>" "$arg_id"
     forge_require_int "<line>" "$arg_line"
     forge_require_body "the comment"
+    if [ -n "$opt_head_sha$opt_merge_base_sha" ]; then
+        [ -n "$opt_head_sha" ] && [ -n "$opt_merge_base_sha" ] ||
+            forge_usage_die "--head-sha and --merge-base-sha must be passed together"
+        forge_resolve_repo
+        forge_unsupported "publishing an inline comment with a guaranteed HEAD and merge base"
+    fi
     request_inline_doc=$(FORGE_JQ='' forge_call request_comment_inline "$arg_id" "$arg_path" "$arg_line") || exit $?
     if forge_json_mode; then
         forge_emit_doc "$request_inline_doc" '.'

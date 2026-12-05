@@ -20,8 +20,5 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends shellcheck dash
       - name: Lint
         run: just lint
-      - name: Runs under dash
-        run: |
-          dash bin/forge --help >/dev/null
-          dash bin/forge --version
-          dash bin/forge request view --help >/dev/null
+      - name: Tests under dash
+        run: just test dash
