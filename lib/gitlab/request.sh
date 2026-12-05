@@ -357,18 +357,19 @@ gitlab_request_comment_edit() {
 # so the body goes as JSON through --input, and the answer is checked.
 gitlab_request_comment_inline() {
     gl_mr=$(forge_capture gitlab_api "$FORGE_API/merge_requests/$1") || return $?
-    gl_payload=$(printf '%s\n' "$gl_mr" | _jq --arg body "$FORGE_BODY" --arg path "$2" --argjson line "$3" '{
-        body: $body,
-        position: {
-            position_type: "text",
-            base_sha: .diff_refs.base_sha,
-            head_sha: .diff_refs.head_sha,
-            start_sha: .diff_refs.start_sha,
-            old_path: $path,
-            new_path: $path,
-            new_line: $line
+    gl_payload=$(printf '%s\n' "$gl_mr" | _jq -e --arg body "$FORGE_BODY" \
+        --arg head "$opt_head_sha" --arg old "${opt_old_path:-$2}" \
+        --arg path "$2" --argjson line "$3" '
+        select($head == "" or (.sha == $head and .diff_refs.head_sha == $head))
+        | .diff_refs
+        | select([.base_sha, .head_sha, .start_sha] | all(.[]; type == "string" and length > 0))
+        | {
+            body: $body,
+            position: ({base_sha, head_sha, start_sha} + {
+                position_type: "text", old_path: $old, new_path: $path, new_line: $line
+            })
         }
-    }')
+    ') || forge_die "no matching diff for request !$1${opt_head_sha:+ at HEAD $opt_head_sha}"
     gl_discussion=$(printf '%s\n' "$gl_payload" | forge_capture gitlab_api "$FORGE_API/merge_requests/$1/discussions" \
         -X POST --input - -H "Content-Type: application/json") || return $?
     gl_inline_path=$(printf '%s\n' "$gl_discussion" | _jq -r '.notes[0].position.new_path // empty')
@@ -378,7 +379,10 @@ gitlab_request_comment_inline() {
         comment_id: .notes[0].id,
         path: .notes[0].position.new_path,
         line: .notes[0].position.new_line,
-        url: ($url + "#note_" + (.notes[0].id | tostring))
+        url: ($url + "#note_" + (.notes[0].id | tostring)),
+        old_path: .notes[0].position.old_path,
+        head_sha: .notes[0].position.head_sha,
+        merge_base_sha: .notes[0].position.base_sha
     }'
 }
 
