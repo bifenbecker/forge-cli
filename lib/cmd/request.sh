@@ -1241,47 +1241,61 @@ NAME
 
 USAGE
   forge request comment inline <id> <path> <line> (--body <text> | --body-file <path|->)
-                               [--head-sha <sha> --merge-base-sha <sha>]
+                               [--old-path <path>] [--head-sha <sha> [--merge-base-sha <sha>]]
 
 DESCRIPTION
   Starts a review thread on one line of the new version of a file, pinned to the request's
-  current head by default. Pass both SHAs from the reviewed diff to require an exact binding.
+  current head by default. Use --head-sha alone to select the commit without checking the
+  merge base. Pass both SHAs from the reviewed diff to require an exact binding.
   If the host cannot guarantee that binding when publishing, the command exits 3 before
-  sending the comment. The current-diff mode checks the returned path.
+  sending the comment.
 
 ARGUMENTS
   <id>                   Request number
-  <path>                 File path relative to the repository root
+  <path>                 File path in the new version, relative to the repository root
   <line>                 Line number in the new version of the file
 
 FLAGS
   -b, --body <text>         Comment text (Markdown; may contain a suggestion fence)
   -F, --body-file <path|->  Comment text from a file, or - for stdin
-  --head-sha <sha>          Full commit SHA of the reviewed head; requires --merge-base-sha
+  --old-path <path>         File path before a rename; defaults to <path>
+  --head-sha <sha>          Full commit SHA to use for the comment; defaults to the current head
   --merge-base-sha <sha>    Full commit SHA of the reviewed merge base; requires --head-sha
 
 OUTPUT
   Text: the thread id.
-  JSON: {thread_id, comment_id, path, line, url}
+  JSON: {thread_id, comment_id, path, line, url, old_path, head_sha, merge_base_sha}
+  The position is what the host returned. Fields the host does not provide are null.
 
 PLATFORM NOTES
   <line> must be an added or changed line. GitLab also anchors unchanged context lines only
   with the old line number, which this command does not send: it fails there.
+  GitLab uses --old-path for a rename and accepts --head-sha only for the current MR diff.
+  GitHub targets the new path, uses --head-sha as the review commit, and does not return
+  old_path or merge_base_sha.
   GitHub does not accept a merge-base SHA when posting inline. GitLab accepts one but
   can remap the position to a newer diff during creation. Both refuse the two-SHA mode.
 
 EXAMPLES
   forge request comment inline 42 src/app.sh 17 --body "Quote this variable"
+  forge request comment inline 42 src/app.sh 17 --old-path src/main.sh \
+    --head-sha "$(git rev-parse HEAD)" --body "Quote this variable"
   forge request comment inline 42 lib/x.sh 3 --body-file .tmp/finding.md --jq .thread_id
 EOF
 }
 
 cmd_request_comment_inline() {
-    arg_id='' arg_path='' arg_line='' opt_head_sha='' opt_merge_base_sha=''
+    arg_id='' arg_path='' arg_line='' opt_old_path='' opt_head_sha='' opt_merge_base_sha=''
     while [ $# -gt 0 ]; do
         case $1 in
             -b | --body) forge_arg "$@"; FORGE_BODY=$2; FORGE_BODY_SET=1; shift 2 ;;
             -F | --body-file) forge_arg "$@"; forge_read_body_file "$2"; shift 2 ;;
+            --old-path)
+                forge_arg "$@"
+                [ -n "$2" ] || forge_usage_die "--old-path must not be empty"
+                opt_old_path=$2
+                shift 2
+                ;;
             --head-sha | --merge-base-sha)
                 forge_arg "$@"
                 case $2 in
@@ -1292,7 +1306,7 @@ cmd_request_comment_inline() {
                     *) forge_usage_die "$1 must be a full commit SHA" ;;
                 esac
                 case $1 in
-                    --head-sha) opt_head_sha=$2 ;;
+                    --head-sha) opt_head_sha=$(printf '%s' "$2" | tr 'ABCDEF' 'abcdef') ;;
                     --merge-base-sha) opt_merge_base_sha=$2 ;;
                 esac
                 shift 2
@@ -1312,9 +1326,8 @@ cmd_request_comment_inline() {
     forge_require_int "<id>" "$arg_id"
     forge_require_int "<line>" "$arg_line"
     forge_require_body "the comment"
-    if [ -n "$opt_head_sha$opt_merge_base_sha" ]; then
-        [ -n "$opt_head_sha" ] && [ -n "$opt_merge_base_sha" ] ||
-            forge_usage_die "--head-sha and --merge-base-sha must be passed together"
+    if [ -n "$opt_merge_base_sha" ]; then
+        [ -n "$opt_head_sha" ] || forge_usage_die "--merge-base-sha requires --head-sha"
         forge_resolve_repo
         forge_unsupported "publishing an inline comment with a guaranteed HEAD and merge base"
     fi

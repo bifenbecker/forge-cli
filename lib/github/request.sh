@@ -395,8 +395,11 @@ github_request_thread_list() {
 }
 
 github_request_comment_inline() {
-    gh_inline_sha=$(forge_capture gh pr view "$1" -R "$FORGE_R" --json headRefOid --jq .headRefOid) ||
-        return $?
+    gh_inline_sha=$opt_head_sha
+    if [ -z "$gh_inline_sha" ]; then
+        gh_inline_sha=$(forge_capture gh pr view "$1" -R "$FORGE_R" --json headRefOid --jq .headRefOid) ||
+            return $?
+    fi
     gh_inline=$(forge_capture github_api "$FORGE_API/pulls/$1/comments" -X POST \
         -f "body=$FORGE_BODY" -f "commit_id=$gh_inline_sha" -f "path=$2" -f side=RIGHT -F "line=$3") ||
         return $?
@@ -409,7 +412,8 @@ github_request_comment_inline() {
         '[.[] | .data.repository.pullRequest.reviewThreads.nodes[] |
           select(.comments.nodes[0].databaseId == $cid) | .id] | first // empty')
     printf '%s\n' "$gh_inline" | _jq --arg t "$gh_thread_id" \
-        '{thread_id: (if $t == "" then null else $t end), comment_id: .id, path, line, url: .html_url}'
+        '{thread_id: (if $t == "" then null else $t end), comment_id: .id, path, line, url: .html_url,
+          old_path: null, head_sha: .commit_id, merge_base_sha: null}'
 }
 
 github_request_thread_reply() {
