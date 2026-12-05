@@ -9,8 +9,13 @@ help:
 
 # Lint every shell file and check that every command's help is complete
 lint:
-    shellcheck bin/forge install.sh lib/*/*.sh scripts/*.sh
+    shellcheck bin/forge install.sh lib/*/*.sh scripts/*.sh tests/*.sh
     sh scripts/check-help.sh
+
+# Run CLI tests under the given POSIX shell
+test shell="sh":
+    sh tests/smoke.sh "$1"
+    sh tests/request-comment-inline.sh "$1"
 
 # Run every static check, changing nothing
 check:
